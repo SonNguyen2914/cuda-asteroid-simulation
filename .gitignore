@@ -1,0 +1,18 @@
+# Compiled binaries
+cpu_baseline
+gpu_inference
+gpu_montecarlo
+*.o
+
+# Python
+__pycache__/
+*.pyc
+
+# Large regenerable data
+data/training_data.csv
+
+# macOS junk
+.DS_Store
+
+# SLURM output
+slurm-*.out
