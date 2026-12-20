@@ -16,3 +16,10 @@ data/training_data.csv
 
 # SLURM output
 slurm-*.out
+
+# Interactive demo tests
+node_modules/
+tests/demo/shots/
+tests/demo/results/
+tests/demo/test-results/
+tests/demo/playwright-report/
