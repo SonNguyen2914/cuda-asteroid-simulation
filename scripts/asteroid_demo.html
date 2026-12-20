@@ -1192,7 +1192,8 @@ function updateAid() {
   } else { arrowHead.visible = false; }
   headTriGeo.attributes.position.needsUpdate = true;
   var rect = canvas.getBoundingClientRect();
-  var lx = clamp(inter.curX - rect.left + 12, 4, W - 78), ly = clamp(inter.curY - rect.top - 20, 4, H - 16);
+  // Readout sits beyond the arrow tip, on the side the arrow points to, so the line never runs through it.
+  var lx = clamp(inter.curX - rect.left + (pdx < 0 ? -84 : 12), 4, W - 78), ly = clamp(inter.curY - rect.top + (pdy > 0 ? 8 : -20), 4, H - 16);
   lblSpeed.textContent = (launchVel.length() / 1000).toFixed(1) + ' km/s';
   lblSpeed.style.transform = 'translate(' + lx.toFixed(1) + 'px,' + ly.toFixed(1) + 'px)';
   lblSpeed.hidden = false;
