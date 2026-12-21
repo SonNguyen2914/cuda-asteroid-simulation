@@ -7,7 +7,7 @@ has at least one test whose name starts with its ID. `Q` = quality/robustness, `
 |------|------|
 | `physics.spec.js` | Node only: constants, RK4 order, circular-orbit and energy self-checks, old-vs-new trajectory (1e-9), Aim solver, seeded RNG |
 | `demo.spec.js` | The page in a browser: launching by real pointer drags, touch, wheel, keyboard, Monte Carlo, collisions, debris, effects, readouts, layout, resize, iframe, hidden tab, context loss, reduced motion, determinism, memory |
-| `shots.spec.js` | Screenshots of the new page and of the old page into `shots/` for a visual review |
+| `shots.spec.js` | Screenshots of the new page and of the old page into `shots/` for a visual review, in every engine (`firefox-…` and `webkit-…` files; no prefix = Chromium) |
 | `perf.spec.js` | Frame time and script time per frame, old page vs new page, 100 and 400 asteroids (`DEMO_PERF=1`) |
 | `fixtures/old_asteroid_demo.html` | The page as it was before the remake (reference for the comparisons) |
 
@@ -27,6 +27,21 @@ Playwright starts `python3 -m http.server` on port 4731 (set `DEMO_PORT` to chan
 afterwards. One test also opens the page from `file://`. The only network request is the pinned three.js file;
 it is fetched once per worker and replayed from memory, except in the test that checks the real CDN file
 against the integrity hash.
+
+To keep the browsers off the internal disk, set `PLAYWRIGHT_BROWSERS_PATH=/some/folder` for both the install and the run.
+
+The Chromium project runs the full browser in headless mode (`channel: 'chromium'`), so it draws on the real GPU. The
+lighter headless shell draws in software and logs a "GPU stall due to ReadPixels" warning for its own frame copies,
+which fails the no-console-warnings check although the page never reads pixels back.
+
+### What is skipped where
+
+Skipped checks, and why:
+
+| Check | Skipped in | Reason |
+|---|---|---|
+| C4 real touch input (raw multi-touch) | Firefox, WebKit | Playwright can only inject raw multi-touch through the Chromium DevTools protocol. "C4 touch…" covers the same gestures in every engine with synthetic pointer events. |
+| PERF (5 tests) | all, unless `DEMO_PERF=1` | They measure frame times and are run on their own (`npm run perf`, Chromium). |
 
 ### Without Playwright's own browsers (macOS)
 

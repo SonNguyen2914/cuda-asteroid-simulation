@@ -124,3 +124,16 @@ Status after the remake (branch `feat/demo-remake`): every row is kept. "Where" 
 | A10 | `?seed=N`, `?paused=1`, read-only `window.__sim` hook | Q SEED determinism; Q without ?seed |
 | A11 | Subresource-integrity hash on the three.js script | R1 the real CDN file… |
 | A12 | One draw call for all trails and one for all heads (pooled ring buffers); nothing allocated per asteroid | Q memory; PERF (perf.spec.js) |
+
+## Browsers
+
+The suite runs in Chromium, Firefox and WebKit (the engine of Safari), headless, with WebGL working in all three.
+
+Skipped checks, and why:
+
+| Check | Skipped in | Reason |
+|---|---|---|
+| C4 real touch input (raw multi-touch) | Firefox, WebKit | Playwright can only inject raw multi-touch through the Chromium DevTools protocol. "C4 touch…" covers the same gestures in every engine with synthetic pointer events. |
+| PERF (5 tests) | all, unless `DEMO_PERF=1` | They measure frame times and are run on their own (`npm run perf`, Chromium). |
+
+Firefox only: the Samples slider has its own track and thumb colours, because Firefox's default track is near-white on the dark page (C6).

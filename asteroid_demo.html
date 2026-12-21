@@ -60,6 +60,11 @@
   label { font-size: 13px; color: var(--muted); }
   .samples { display: inline-flex; align-items: center; gap: 6px; }
   input[type=range] { width: 100px; accent-color: var(--accent); cursor: pointer; }
+  /* Firefox draws a near-white track on a dark page; match the other browsers. */
+  @supports (-moz-appearance: none) { input[type=range] { background: transparent; } }
+  input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: #3a3f4b; }
+  input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); }
   span.mc-val { font-size: 13px; color: var(--muted); min-width: 28px; display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
 
   /* ---- readouts ---- */

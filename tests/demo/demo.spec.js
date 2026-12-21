@@ -81,8 +81,10 @@ test.describe('R: README promises', () => {
     expect(await sim(page, () => THREE.REVISION)).toBe('128');
   });
 
-  test('R1 Q clear message when three.js cannot be loaded (no blank box)', async ({ page, context, guard }) => {
+  test('R1 Q clear message when three.js cannot be loaded (no blank box)', async ({ page, context, guard, browserName }) => {
     guard.allow(/requestfailed|Failed to load resource|ERR_FAILED|ERR_BLOCKED/);
+    // Firefox reports the blocked script (blocked by this test) in its own words: a CORS and an integrity message.
+    if (browserName === 'firefox') guard.allow(/(Cross-Origin Request Blocked|integrity attribute match)[\s\S]*three\.js\/r128\/three\.min\.js/);
     await context.unroute(CDN);
     await context.route(CDN, (r) => r.abort());
     await page.goto('/asteroid_demo.html');
@@ -1394,7 +1396,7 @@ test.describe('Q: quality and robustness', () => {
   });
 
   test('Q WebGL context loss: message shown, state kept, picture and loop come back on restore', async ({ page, guard }) => {
-    guard.allow(/CONTEXT_LOST|context lost|Context Lost|Context Restored|loseContext|restoreContext/i);
+    guard.allow(/CONTEXT_LOST|context lost|WebGL context was lost|Context Lost|Context Restored|loseContext|restoreContext/i);
     await openDemo(page, { paused: false });
     await sim(page, () => { window.__sim.setPaused(true); window.__sim.launch(0, 1.3 * 1.496e11, 0, 26000, 0, 0); window.__sim.step(150); });
     const before = await sim(page, () => ({ h: window.__sim.hash(), c: window.__sim.counts }));
@@ -1436,6 +1438,7 @@ test.describe('Q: quality and robustness', () => {
     expect(new Set(calm.seq.map((s) => s[4])).size).toBe(1);       // ...but the flash does not grow
     // same event with motion allowed: brighter flash and a shake
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(() => sim(page, () => window.__sim.reducedMotion)).toBe(false);   // Firefox updates the media query on the next frame
     await sim(page, () => window.__sim.clear());
     await launchNearEarth(page, [0, 0.02, 0]);
     const full = await sim(page, () => { const S = window.__sim; S.step(1); const first = S.fx; S.step(6); const f = S.fx; return { first, next: [f.shakeT, f.flashOpacity] }; });

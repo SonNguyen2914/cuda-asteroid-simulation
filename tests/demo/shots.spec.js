@@ -1,17 +1,20 @@
 // Screenshots for the visual review (new page and the old page side by side).
-// Output: tests/demo/shots/*.png (git-ignored). Run: npx playwright test shots.spec.js --project=chromium --workers=1
+// Output: tests/demo/shots/*.png (git-ignored); Firefox and WebKit files start with the engine's name.
+// Run: npx playwright test shots.spec.js --project=chromium --workers=1   (or firefox / webkit)
 const fs = require('fs');
 const path = require('path');
 const { test, expect, openDemo, canvasBox, AU } = require('./fixtures');
 
 const OUT = path.join(__dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
-const shot = (page, name, opts = {}) => page.screenshot({ path: path.join(OUT, name + '.png'), ...opts });
+const shot = (page, name, opts = {}) => {
+  const engine = test.info().project.name;
+  return page.screenshot({ path: path.join(OUT, (engine === 'chromium' ? '' : engine + '-') + name + '.png'), ...opts });
+};
 const settle = (page) => page.waitForTimeout(350);     // hint fade
 const OLD = '/tests/demo/fixtures/old_asteroid_demo.html';
 
 test.describe('screenshots', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'screenshots are taken in Chromium');
   test.use({ viewport: { width: 880, height: 900 }, deviceScaleFactor: 2 });
 
   test('SHOT new 01 empty state', async ({ page }) => {
@@ -111,7 +114,8 @@ test.describe('screenshots', () => {
   });
 
   test.describe('phone', () => {
-    test.use({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+    // Playwright's Firefox has no isMobile mode; the narrow viewport and touch still apply there.
+    test.use({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true, isMobile: async ({ browserName }, use) => use(browserName !== 'firefox') });
     test('SHOT new 08 phone layout 360 px', async ({ page }) => {
       await openDemo(page, { seed: 9 });
       await page.evaluate(() => window.__sim.step(290));

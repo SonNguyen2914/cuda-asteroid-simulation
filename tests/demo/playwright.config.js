@@ -30,7 +30,9 @@ module.exports = defineConfig({
     stderr: 'ignore',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1000, height: 900 }, deviceScaleFactor: 1 } },
+    // channel 'chromium' = the full browser in headless mode, on the real GPU. The default headless shell draws in software
+    // and logs "GPU stall due to ReadPixels" for its own frame copies, which the console guard would (rightly) report.
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 1000, height: 900 }, deviceScaleFactor: 1 } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1000, height: 900 }, deviceScaleFactor: 1 } },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1000, height: 900 }, deviceScaleFactor: 1 } },
   ],
