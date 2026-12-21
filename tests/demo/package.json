@@ -1,0 +1,14 @@
+{
+  "name": "asteroid-demo-tests",
+  "private": true,
+  "description": "Playwright tests for asteroid_demo.html (the interactive 3D demo)",
+  "scripts": {
+    "test": "playwright test",
+    "test:chromium": "playwright test --project=chromium",
+    "perf": "DEMO_PERF=1 playwright test perf.spec.js --project=chromium --workers=1",
+    "shots": "playwright test shots.spec.js --project=chromium --workers=1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1"
+  }
+}

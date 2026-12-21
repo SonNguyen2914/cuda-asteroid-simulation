@@ -133,6 +133,18 @@ Located in `src/gpu_montecarlo.cu` and `src/gpu_inference.cu`:
 - Asteroid collisions, Sun breakup, Earth impacts with visual effects
 - Newtonian gravity (Sun + Earth)
 
+More detail (the same file is also at the repo root as `asteroid_demo.html`):
+- Full 3D view: right-drag rotates, the wheel zooms; on touch, one finger launches and two fingers rotate and pinch-zoom; arrow keys and +/- work when the view has keyboard focus
+- Launch aid while dragging: marker, arrow, live km/s readout (80 m/s per pixel) and the predicted path
+- Monte Carlo: 10–200 samples of the last launch, Gaussian with σ = 0.02 AU and 500 m/s; a line under the stats reports how many samples came within 0.05 AU of Earth and how many hit
+- Close approaches (< 0.05 AU) turn red and are counted; impacts flash Earth, shake the view and throw debris; asteroid–asteroid collisions and Sun breakups burst and leave debris too
+- Readouts: stat cards (Active, Close approaches, Closest, Impacts, Collisions) and an on-canvas HUD with the day counter
+- Extras: "Aim at Earth" (launches an impact course so a first visit shows a hit), Pause/Play, 1×/2×/4× speed, Reset view
+- Same RK4 integrator and Sun + Earth gravity as the CUDA code, with a 0.1-day step and gravitational softening so it stays stable in a browser; 36 simulated days per second on any display
+- No build step: one HTML file plus three.js r128 from a pinned CDN URL (with an integrity hash). `scripts/orbital_sim.jsx` is the earlier 2D React version
+
+Tests for the demo (Playwright) are in `tests/demo/`; the requirement list they cover is `FEATURES-INVENTORY.md`.
+
 ## Delta-Specific Notes
 - cuRAND library path: `/opt/nvidia/cuda-12.8/targets/x86_64-linux/lib`
 - GPU architecture flag: `sm_86` for A40, `sm_80` for A100, `sm_90` for H200

@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPU Asteroid Monte Carlo - 3D Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #111; color: #ddd; font-family: system-ui, -apple-system, sans-serif; padding: 20px; }
+  h1 { font-size: 18px; font-weight: 500; margin-bottom: 12px; color: #eee; }
+  #canvas-container { width: 100%; max-width: 800px; margin: 0 auto; border-radius: 12px; overflow: hidden; border: 1px solid #333; cursor: crosshair; }
+  .controls { max-width: 800px; margin: 12px auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { background: transparent; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #222; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .stats { max-width: 800px; margin: 12px auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat-card { background: #1a1a1a; border-radius: 8px; padding: 10px 12px; }
+  .stat-label { font-size: 11px; color: #888; margin-bottom: 2px; }
+  .stat-value { font-size: 18px; font-weight: 500; }
+  .stat-danger { color: #e24b4a; }
+  .info { max-width: 800px; margin: 8px auto; font-size: 12px; color: #666; }
+  label { font-size: 13px; color: #888; }
+  input[type=range] { width: 80px; }
+  span.mc-val { font-size: 13px; color: #888; min-width: 24px; display: inline-block; }
+</style>
+</head>
+<body>
+<h1>GPU-Accelerated Asteroid Orbit Simulation — 3D Interactive Demo</h1>
+<div id="canvas-container"></div>
+<div class="controls">
+  <button id="btn-mc" disabled>Monte Carlo</button>
+  <label>Samples:</label>
+  <input type="range" id="mc-slider" min="10" max="100" step="10" value="50">
+  <span class="mc-val" id="mc-val">50</span>
+  <button id="btn-clear">Clear</button>
+</div>
+<div class="stats">
+  <div class="stat-card"><div class="stat-label">Active</div><div class="stat-value" id="s-active">0</div></div>
+  <div class="stat-card"><div class="stat-label">Close approaches</div><div class="stat-value" id="s-close">0</div></div>
+  <div class="stat-card"><div class="stat-label">Closest</div><div class="stat-value" id="s-closest">-</div></div>
+  <div class="stat-card"><div class="stat-label">Impacts</div><div class="stat-value" id="s-impacts">0</div></div>
+</div>
+<p class="info">Left-click + drag to launch asteroids (direction and speed from drag). Right-click drag to rotate. Scroll to zoom. Monte Carlo sprays from last launch point with random perturbations. Full 3D RK4 Newtonian gravity (Sun + Earth) — same physics as the CUDA project.</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const G = 6.6743e-11;
+const M_SUN = 1.98892e30;
+const M_EARTH = 5.97219e24;
+const AU = 1.496e11;
+const DAY = 86400;
+const DT = 0.1 * DAY;
+const SCALE = 1 / AU;
+const CLOSE_THRESHOLD = 0.05 * AU;
+const EARTH_HIT = 0.04 * AU;
+const SUN_KILL = 0.08 * AU;
+
+function computeAccel(x,y,z,ex,ey,ez) {
+  var s = 0.005*AU;
+  var rS = Math.sqrt(x*x+y*y+z*z+s*s);
+  var aS = -G*M_SUN/(rS*rS*rS);
+  var ax=aS*x, ay=aS*y, az=aS*z;
+  var dx=x-ex, dy=y-ey, dz=z-ez;
+  var rE = Math.sqrt(dx*dx+dy*dy+dz*dz+s*s);
+  var aE = -G*M_EARTH/(rE*rE*rE);
+  return [ax+aE*dx, ay+aE*dy, az+aE*dz];
+}
+
+function rk4Step(x,y,z,vx,vy,vz,ex,ey,ez,dt) {
+  var a1=computeAccel(x,y,z,ex,ey,ez);
+  var k2vx=vx+.5*dt*a1[0],k2vy=vy+.5*dt*a1[1],k2vz=vz+.5*dt*a1[2];
+  var a2=computeAccel(x+.5*dt*vx,y+.5*dt*vy,z+.5*dt*vz,ex,ey,ez);
+  var k3vx=vx+.5*dt*a2[0],k3vy=vy+.5*dt*a2[1],k3vz=vz+.5*dt*a2[2];
+  var a3=computeAccel(x+.5*dt*k2vx,y+.5*dt*k2vy,z+.5*dt*k2vz,ex,ey,ez);
+  var k4vx=vx+dt*a3[0],k4vy=vy+dt*a3[1],k4vz=vz+dt*a3[2];
+  var a4=computeAccel(x+dt*k3vx,y+dt*k3vy,z+dt*k3vz,ex,ey,ez);
+  return {
+    x:x+dt/6*(vx+2*k2vx+2*k3vx+k4vx), y:y+dt/6*(vy+2*k2vy+2*k3vy+k4vy), z:z+dt/6*(vz+2*k2vz+2*k3vz+k4vz),
+    vx:vx+dt/6*(a1[0]+2*a2[0]+2*a3[0]+a4[0]), vy:vy+dt/6*(a1[1]+2*a2[1]+2*a3[1]+a4[1]), vz:vz+dt/6*(a1[2]+2*a2[2]+2*a3[2]+a4[2]),
+  };
+}
+
+function gaussRand() {
+  var u1=Math.random()||1e-15, u2=Math.random();
+  return Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2);
+}
+
+function getEarthPos(day) {
+  var a=(day/365.25)*2*Math.PI;
+  return { x:AU*Math.cos(a), y:0, z:AU*Math.sin(a) };
+}
+
+// --- Setup ---
+var container = document.getElementById('canvas-container');
+var W = container.clientWidth;
+var H = Math.min(W, 600);
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x060610);
+
+var camera = new THREE.PerspectiveCamera(50, W/H, 0.01, 100);
+var renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+// Stars
+var starGeo = new THREE.BufferGeometry();
+var sp = new Float32Array(600*3);
+for (var i=0;i<600;i++){sp[i*3]=(Math.random()-.5)*80;sp[i*3+1]=(Math.random()-.5)*80;sp[i*3+2]=(Math.random()-.5)*80;}
+starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color:0xffffff, size:0.05, transparent:true, opacity:0.5 })));
+
+// Sun
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(0.06,16,16), new THREE.MeshBasicMaterial({ color:0xffdd44 })));
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(0.08,16,16), new THREE.MeshBasicMaterial({ color:0xffaa00, transparent:true, opacity:0.2 })));
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(SUN_KILL*SCALE,16,16), new THREE.MeshBasicMaterial({ color:0xff6600, transparent:true, opacity:0.05, wireframe:true })));
+scene.add(new THREE.PointLight(0xffffcc, 2, 20));
+scene.add(new THREE.AmbientLight(0x222233, 0.5));
+
+// Orbit rings
+for (var r=1;r<=3;r++){
+  var pts=[];
+  for(var j=0;j<=128;j++){var a=(j/128)*Math.PI*2;pts.push(new THREE.Vector3(r*Math.cos(a),0,r*Math.sin(a)));}
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({color:r===1?0x4488ff:0xffffff,transparent:true,opacity:r===1?0.15:0.04})));
+}
+
+// Earth
+var earthMesh = new THREE.Mesh(new THREE.SphereGeometry(0.04,12,12), new THREE.MeshPhongMaterial({ color:0x4488ff, emissive:0x112244 }));
+scene.add(earthMesh);
+earthMesh.add(new THREE.Mesh(new THREE.SphereGeometry(CLOSE_THRESHOLD*SCALE,16,16), new THREE.MeshBasicMaterial({color:0xff4444,transparent:true,opacity:0.05,wireframe:true})));
+
+// Earth trail
+var etGeo = new THREE.BufferGeometry();
+etGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2000*3), 3));
+etGeo.setDrawRange(0, 0);
+var earthTrailLine = new THREE.Line(etGeo, new THREE.LineBasicMaterial({ color:0x4488ff, transparent:true, opacity:0.2 }));
+scene.add(earthTrailLine);
+
+// Launch arrow
+var arrowGeo = new THREE.BufferGeometry();
+arrowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+var arrowLine = new THREE.Line(arrowGeo, new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.6 }));
+arrowLine.visible = false;
+scene.add(arrowLine);
+
+// Spawn marker
+var spawnMarker = new THREE.Mesh(new THREE.SphereGeometry(0.04,8,8), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.5 }));
+spawnMarker.visible = false;
+scene.add(spawnMarker);
+
+// --- State ---
+var asteroids = [];
+var earthTrailPts = [];
+var day = 0;
+var camLon = 45, camLat = 30, camDist = 4;
+var interaction = { mode: null };
+var lastLaunch = null;
+var impacts = 0;
+var mcCount = 50;
+var raycaster = new THREE.Raycaster();
+
+// --- DOM ---
+var sActive = document.getElementById('s-active');
+var sClose = document.getElementById('s-close');
+var sClosest = document.getElementById('s-closest');
+var sImpacts = document.getElementById('s-impacts');
+var btnMC = document.getElementById('btn-mc');
+var btnClear = document.getElementById('btn-clear');
+var mcSlider = document.getElementById('mc-slider');
+var mcValSpan = document.getElementById('mc-val');
+
+mcSlider.addEventListener('input', function() { mcCount = +mcSlider.value; mcValSpan.textContent = mcCount; });
+
+function getWorldFromMouse(cx, cy) {
+  var rect = renderer.domElement.getBoundingClientRect();
+  var mouse = new THREE.Vector2(((cx-rect.left)/rect.width)*2-1, -((cy-rect.top)/rect.height)*2+1);
+  raycaster.setFromCamera(mouse, camera);
+  var camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  var facingPlane = new THREE.Plane(camDir.clone().negate(), 0);
+  var target = new THREE.Vector3();
+  var hit = raycaster.ray.intersectPlane(facingPlane, target);
+  return hit ? target : null;
+}
+
+function spawnAsteroid(wx,wy,wz,vx,vy,vz) {
+  var color = new THREE.Color().setHSL(Math.random()*0.15+0.05, 0.6, 0.5);
+  var tGeo = new THREE.BufferGeometry();
+  var maxPts = 400;
+  tGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts*3), 3));
+  tGeo.setDrawRange(0, 0);
+  var trail = new THREE.Line(tGeo, new THREE.LineBasicMaterial({ color:color, transparent:true, opacity:0.5 }));
+  scene.add(trail);
+  var head = new THREE.Mesh(new THREE.SphereGeometry(0.03,6,6), new THREE.MeshBasicMaterial({ color:color }));
+  scene.add(head);
+  asteroids.push({ x:wx,y:wy,z:wz,vx:vx,vy:vy,vz:vz, trail:trail, head:head, trailPts:[], maxPts:maxPts, minDist:1e30, alive:true, wasClose:false });
+}
+
+// --- Input ---
+var el = renderer.domElement;
+
+function getXY(e) {
+  if (e.touches) return [e.touches[0].clientX, e.touches[0].clientY];
+  return [e.clientX, e.clientY];
+}
+
+el.addEventListener('mousedown', onDown);
+el.addEventListener('touchstart', onDown, { passive: false });
+el.addEventListener('mousemove', onMove);
+el.addEventListener('touchmove', onMove, { passive: false });
+el.addEventListener('mouseup', onUp);
+el.addEventListener('touchend', onUp);
+el.addEventListener('wheel', function(e) { e.preventDefault(); camDist = Math.max(1.5, Math.min(15, camDist + e.deltaY*0.005)); }, { passive: false });
+el.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+function onDown(e) {
+  e.preventDefault();
+  var xy = getXY(e);
+  var isRight = e.button === 2 || (e.touches && e.touches.length >= 2);
+  if (isRight) {
+    interaction = { mode:'rotate', startX:xy[0], startY:xy[1], startLon:camLon, startLat:camLat };
+  } else {
+    var wp = getWorldFromMouse(xy[0], xy[1]);
+    if (wp) {
+      interaction = { mode:'launch', startX:xy[0], startY:xy[1], worldStart:wp.clone() };
+      spawnMarker.position.copy(wp);
+      spawnMarker.visible = true;
+      arrowLine.visible = true;
+      var arr = arrowLine.geometry.attributes.position.array;
+      arr[0]=wp.x;arr[1]=wp.y;arr[2]=wp.z;arr[3]=wp.x;arr[4]=wp.y;arr[5]=wp.z;
+      arrowLine.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+}
+
+function onMove(e) {
+  if (!interaction.mode) return;
+  e.preventDefault();
+  var xy = getXY(e);
+  if (interaction.mode === 'rotate') {
+    camLon = interaction.startLon - (xy[0]-interaction.startX)*0.3;
+    camLat = Math.max(-85, Math.min(85, interaction.startLat + (xy[1]-interaction.startY)*0.3));
+  } else if (interaction.mode === 'launch') {
+    var wp = getWorldFromMouse(xy[0], xy[1]);
+    if (wp) {
+      var arr = arrowLine.geometry.attributes.position.array;
+      arr[3]=wp.x;arr[4]=wp.y;arr[5]=wp.z;
+      arrowLine.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+}
+
+function onUp(e) {
+  if (interaction.mode === 'launch' && interaction.worldStart) {
+    var cx = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+    var cy = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+    var pixDx = cx - interaction.startX;
+    var pixDy = cy - interaction.startY;
+    var pixLen = Math.sqrt(pixDx*pixDx + pixDy*pixDy);
+
+    var ws = interaction.worldStart;
+    var wx = ws.x/SCALE, wy = ws.y/SCALE, wz = ws.z/SCALE;
+
+    if (pixLen > 5) {
+      var camRight = new THREE.Vector3();
+      var camUp = new THREE.Vector3();
+      camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      var speedScale = 80;
+      var velVec = new THREE.Vector3()
+        .addScaledVector(camRight, pixDx * speedScale)
+        .addScaledVector(camUp, -pixDy * speedScale);
+      spawnAsteroid(wx, wy, wz, velVec.x, velVec.y, velVec.z);
+      lastLaunch = { wx:wx, wy:wy, wz:wz, vx:velVec.x, vy:velVec.y, vz:velVec.z };
+    } else {
+      spawnAsteroid(wx, wy, wz, 0, 0, 0);
+      lastLaunch = { wx:wx, wy:wy, wz:wz, vx:0, vy:0, vz:0 };
+    }
+    btnMC.disabled = false;
+  }
+  spawnMarker.visible = false;
+  arrowLine.visible = false;
+  interaction = { mode: null };
+}
+
+// --- Buttons ---
+btnMC.addEventListener('click', function() {
+  if (!lastLaunch) return;
+  var ps = 0.02*AU, vs = 500;
+  for (var i=0; i<mcCount; i++) {
+    spawnAsteroid(
+      lastLaunch.wx+ps*gaussRand(), lastLaunch.wy+ps*gaussRand(), lastLaunch.wz+ps*gaussRand(),
+      lastLaunch.vx+vs*gaussRand(), lastLaunch.vy+vs*gaussRand(), lastLaunch.vz+vs*gaussRand()
+    );
+  }
+});
+
+btnClear.addEventListener('click', function() {
+  for (var i=0;i<asteroids.length;i++) {
+    scene.remove(asteroids[i].trail); scene.remove(asteroids[i].head);
+    asteroids[i].trail.geometry.dispose(); asteroids[i].head.geometry.dispose();
+  }
+  asteroids = [];
+  lastLaunch = null;
+  impacts = 0;
+  btnMC.disabled = true;
+  updateStats(0,0,null);
+});
+
+function updateStats(total, close, closest) {
+  sActive.textContent = total;
+  sClose.textContent = close;
+  sClosest.textContent = closest !== null ? (closest/AU).toFixed(4)+' AU' : '-';
+  sImpacts.textContent = impacts;
+  sImpacts.className = impacts > 0 ? 'stat-value stat-danger' : 'stat-value';
+}
+
+// --- Animation ---
+function animate() {
+  for (var sub=0; sub<6; sub++) {
+    day += DT/DAY;
+    var ep = getEarthPos(day);
+    earthMesh.position.set(ep.x*SCALE, 0, ep.z*SCALE);
+
+    earthTrailPts.push(ep.x*SCALE, 0, ep.z*SCALE);
+    if (earthTrailPts.length > 2000*3) earthTrailPts.splice(0,3);
+    var etArr = earthTrailLine.geometry.attributes.position.array;
+    for (var i=0;i<earthTrailPts.length;i++) etArr[i]=earthTrailPts[i];
+    earthTrailLine.geometry.attributes.position.needsUpdate = true;
+    earthTrailLine.geometry.setDrawRange(0, earthTrailPts.length/3);
+
+    var closeCount=0, closestAll=null;
+    for (var ai=0; ai<asteroids.length; ai++) {
+      var ast = asteroids[ai];
+      if (!ast.alive) continue;
+      var r = rk4Step(ast.x,ast.y,ast.z,ast.vx,ast.vy,ast.vz,ep.x,ep.y,ep.z,DT);
+      ast.x=r.x;ast.y=r.y;ast.z=r.z;ast.vx=r.vx;ast.vy=r.vy;ast.vz=r.vz;
+      ast.trailPts.push(r.x*SCALE, r.y*SCALE, r.z*SCALE);
+      if (ast.trailPts.length>ast.maxPts*3) ast.trailPts.splice(0,3);
+      var tarr=ast.trail.geometry.attributes.position.array;
+      for(var ti=0;ti<ast.trailPts.length;ti++) tarr[ti]=ast.trailPts[ti];
+      ast.trail.geometry.attributes.position.needsUpdate=true;
+      ast.trail.geometry.setDrawRange(0,ast.trailPts.length/3);
+      ast.head.position.set(r.x*SCALE, r.y*SCALE, r.z*SCALE);
+
+      var dx=r.x-ep.x, dy=r.y-ep.y, dz=r.z-ep.z;
+      var dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+      if(dist<ast.minDist) ast.minDist=dist;
+
+      // Earth impact
+      if(dist < EARTH_HIT) {
+        ast.alive=false; ast.head.visible=false;
+        ast.trail.material.opacity=0.1;
+        ast.trail.material.color.set(0xff2200);
+        earthMesh.material.emissive.set(0xff3300);
+        earthMesh.material.color.set(0xff4422);
+        setTimeout(function(){
+          earthMesh.material.emissive.set(0x112244);
+          earthMesh.material.color.set(0x4488ff);
+        }, 500);
+        impacts++;
+        continue;
+      }
+
+      if(dist<CLOSE_THRESHOLD && !ast.wasClose) {
+        ast.wasClose=true;
+        ast.trail.material.color.set(0xff4444);
+        ast.trail.material.opacity=0.7;
+        ast.head.material.color.set(0xff4444);
+      }
+      if(ast.minDist<CLOSE_THRESHOLD) closeCount++;
+      if(!closestAll||ast.minDist<closestAll) closestAll=ast.minDist;
+
+      var dSun=Math.sqrt(r.x*r.x+r.y*r.y+r.z*r.z);
+      var spd=Math.sqrt(r.vx*r.vx+r.vy*r.vy+r.vz*r.vz);
+      if(dSun<SUN_KILL||dSun>8*AU||spd>1e7||isNaN(r.x)){
+        ast.alive=false;ast.head.visible=false;ast.trail.material.opacity=0.1;
+      }
+    }
+
+    // Garbage collect
+    var newList = [];
+    for (var gi=0;gi<asteroids.length;gi++) {
+      var ga = asteroids[gi];
+      if (!ga.alive) {
+        ga.trailPts.splice(0,15);
+        if (ga.trailPts.length<=0) {
+          scene.remove(ga.trail);scene.remove(ga.head);
+          ga.trail.geometry.dispose();ga.head.geometry.dispose();
+          continue;
+        }
+        var garr=ga.trail.geometry.attributes.position.array;
+        for(var gti=0;gti<ga.trailPts.length;gti++) garr[gti]=ga.trailPts[gti];
+        ga.trail.geometry.attributes.position.needsUpdate=true;
+        ga.trail.geometry.setDrawRange(0,ga.trailPts.length/3);
+      }
+      newList.push(ga);
+    }
+    asteroids = newList;
+
+    var aliveCount = 0;
+    for (var ci=0;ci<asteroids.length;ci++) if(asteroids[ci].alive) aliveCount++;
+    updateStats(aliveCount, closeCount, closestAll);
+  }
+
+  // Camera
+  var phi = THREE.MathUtils.degToRad(90-camLat);
+  var theta = THREE.MathUtils.degToRad(camLon);
+  camera.position.set(camDist*Math.sin(phi)*Math.cos(theta), camDist*Math.cos(phi), camDist*Math.sin(phi)*Math.sin(theta));
+  camera.lookAt(0,0,0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+animate();
+
+// Resize
+window.addEventListener('resize', function() {
+  var nw = container.clientWidth, nh = Math.min(nw, 600);
+  camera.aspect = nw/nh;
+  camera.updateProjectionMatrix();
+  renderer.setSize(nw, nh);
+});
+</script>
+</body>
+</html>
